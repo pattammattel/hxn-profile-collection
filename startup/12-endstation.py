@@ -675,16 +675,39 @@ class HxnIocControl(Device):
     sys_reset = Cpt(EpicsSignal, ':SysReset', kind='omitted')
     heartbeat = Cpt(EpicsSignalRO, ':HEARTBEAT', kind='omitted')
 
-    def is_running(self, timeout=1.0):
-        """True if the IOC answers: its HEARTBEAT can be read within timeout seconds."""
+    def is_running(self, timeout=5.0, verbose=False):
+        """
+        True if the IOC answers: its HEARTBEAT can be read within timeout seconds.
+
+        Args:
+            timeout: seconds to wait for the PV to connect and answer.
+            verbose: print the reason when the IOC does not answer.
+        Returns:
+            True / False
+        """
         try:
             self.heartbeat.wait_for_connection(timeout=timeout)
-            return self.heartbeat.get(timeout=timeout) is not None
-        except Exception:  # not connected, timeout, IOC restarting
+            return self.heartbeat.get(timeout=timeout, use_monitor=False) is not None
+        except Exception as ex:  # not connected, timeout, IOC restarting
+            if verbose:
+                print(f"[IOC] {self.name}: no answer from {self.heartbeat.pvname} ({ex!r})")
             return False
 
-    def reboot(self):
-        self.sys_reset.put(1)
+    def reboot(self, timeout=5.0):
+        """
+        Restart the IOC by writing SysReset = 1.
+
+        Args:
+            timeout: seconds to wait for the SysReset PV to connect.
+        Example:
+            anc350_iocs.ioc4.reboot()
+        """
+        try:
+            self.sys_reset.wait_for_connection(timeout=timeout)
+            self.sys_reset.put(1, use_complete=False)
+        except Exception as ex:
+            print(f"[IOC] {self.name}: reboot FAILED, could not write {self.sys_reset.pvname} ({ex!r})")
+            return
         print(f"[IOC] {self.name}: reboot requested ({self.sys_reset.pvname})")
 
 
@@ -708,7 +731,7 @@ class HxnAnc350Iocs(Device):
     def status(self):
         for n in range(1, 9):
             ioc = getattr(self, f'ioc{n}')
-            print(f"anc350-{n}  {'running' if ioc.is_running() else 'NOT responding'}")
+            print(f"anc350-{n}  {'running' if ioc.is_running(verbose=True) else 'NOT responding'}")
 
 
 anc350_pdu = HxnAnc350Pdu('XF:03IDC-ES{PDU:1}Sw:', name='anc350_pdu')
